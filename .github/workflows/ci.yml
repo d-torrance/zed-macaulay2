@@ -9,13 +9,16 @@ on:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    env:
+      # Keep in sync with ZED_EXTENSION_CLI_SHA in the registry's ci.yml
+      ZED_EXTENSION_CLI_SHA: 9ee3c503a4bbbc6b4a0f8a789acca4871d773223
     steps:
       - uses: actions/checkout@v7
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-wasip1
+          targets: wasm32-wasip2
           components: clippy, rustfmt
 
       - name: Cache
@@ -27,11 +30,43 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Build
-        run: cargo build --target wasm32-wasip1
-
-      - name: Clippy
-        run: cargo clippy --target wasm32-wasip1 -- -D warnings
-
       - name: Format
         run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --target wasm32-wasip2 --release --all-features -- -D warnings
+
+      - name: Cache zed-extension CLI
+        id: cache-zed-extension
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/zed-extension
+          key: zed-extension-${{ env.ZED_EXTENSION_CLI_SHA }}
+
+      - name: Download zed-extension CLI
+        if: steps.cache-zed-extension.outputs.cache-hit != 'true'
+        run: |
+          wget --quiet --directory-prefix "$RUNNER_TEMP" "https://zed-extension-cli.nyc3.digitaloceanspaces.com/$ZED_EXTENSION_CLI_SHA/x86_64-unknown-linux-gnu/zed-extension"
+          chmod +x "$RUNNER_TEMP/zed-extension"
+
+      # Package the extension the way the zed-industries/extensions registry
+      # does: build it, compile the grammar, and check the manifest and every
+      # query.
+      - name: Package extension
+        env:
+          RUST_LOG: info
+        run: >-
+          "$RUNNER_TEMP/zed-extension"
+          --source-dir .
+          --scratch-dir "$RUNNER_TEMP/scratch"
+          --output-dir "$RUNNER_TEMP/output"
+
+      # Format with `ts_query_ls format languages`, or the Tree-sitter query
+      # extension for Zed (zed://extension/tree-sitter-query)
+      - name: Check query formatting
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v3.15.1 --repo ribru17/ts_query_ls --pattern ts_query_ls-x86_64-unknown-linux-gnu.tar.gz --dir "$RUNNER_TEMP"
+          tar -xf "$RUNNER_TEMP/ts_query_ls-x86_64-unknown-linux-gnu.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/ts_query_ls" format --check languages
