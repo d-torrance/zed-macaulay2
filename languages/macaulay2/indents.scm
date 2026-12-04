@@ -12,8 +12,17 @@
   (new_statement)
 ] @indent
 
-(sequence ")" @end)
-(parenthesized_expression ")" @end)
-(list "}" @end)
-(array "]" @end)
-(angle_bar_list "|>" @end)
+(sequence
+  ")" @end)
+
+(parenthesized_expression
+  ")" @end)
+
+(list
+  "}" @end)
+
+(array
+  "]" @end)
+
+(angle_bar_list
+  "|>" @end)

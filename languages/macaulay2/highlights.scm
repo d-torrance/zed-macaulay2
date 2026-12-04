@@ -7,7 +7,6 @@
 ;   capturing the same node, the later one wins.
 ; - Extra patterns at the end: regex arguments and function
 ;   definitions with a typical value.
-
 ; Comments
 [
   (line_comment)
@@ -31,14 +30,16 @@
 ; symbol x, local x, global x
 ; The quoted name is the expression's sole named child. Avoid its field name here
 ; so highlighting remains compatible across the symbol -> token field rename.
-(quote_expression (_) @variable)
+(quote_expression
+  (_) @variable)
 
 ; Operators
 ; Operator-bearing nodes keep this field across the assignment/structured-
 ; binding CST split, so avoid coupling the base capture to every node name.
 ; Binary `.` and `#` are punctuation instead, see below; the prefix length
 ; `#L` and the tests `.?` and `#?` stay operators.
-((_ operator: _ @operator)
+((_
+  operator: _ @operator)
   (#not-any-of? @operator "." "#"))
 
 (prefix_expression
@@ -63,16 +64,21 @@
 
 ; Member access and indexing: x.name, H#key
 (binary_expression
-  operator: ["." "#"] @punctuation.delimiter)
+  operator: [
+    "."
+    "#"
+  ] @punctuation.delimiter)
 
 ; Conditionals: if c then a else b
 "if" @keyword.conditional
 
 (if_statement
-  (then_clause "then" @keyword.conditional))
+  (then_clause
+    "then" @keyword.conditional))
 
 (if_statement
-  (else_clause "else" @keyword.conditional))
+  (else_clause
+    "else" @keyword.conditional))
 
 ; Loops: for i from 1 to n when odd i list i
 ;        for x in L do print x
@@ -86,9 +92,11 @@
   "list"
 ] @keyword.repeat
 
-(iteration_range "from" @keyword.repeat)
+(iteration_range
+  "from" @keyword.repeat)
 
-(loop_body "do" @keyword.repeat)
+(loop_body
+  "do" @keyword.repeat)
 
 ; Exceptions: try f() then g() else h()
 ;             try f() except e do h()
@@ -102,12 +110,15 @@
 ] @keyword.exception
 
 (try_statement
-  (then_clause "then" @keyword.exception))
+  (then_clause
+    "then" @keyword.exception))
 
 (try_statement
-  (else_clause "else" @keyword.exception))
+  (else_clause
+    "else" @keyword.exception))
 
-(except_clause "do" @keyword.exception)
+(except_clause
+  "do" @keyword.exception)
 
 [
   "return"
@@ -144,16 +155,17 @@
   "of"
 ] @keyword
 
-(new_statement "from" @keyword)
+(new_statement
+  "from" @keyword)
 
 ; 2_QQ, 1.5_RR: a number coerced into a ring reads as one literal.
-((binary_expression
+(binary_expression
   left_operand: [
     (integer_literal)
     (float_literal)
   ]
   operator: "_"
-  right: (symbol)) @number)
+  right: (symbol)) @number
 
 ; Function parameters: (x, y) -> x + y
 (lambda_expression
@@ -181,13 +193,13 @@
     right: (lambda_expression))
 ]
 
-
 ; Subscripts: R_0, x_i
 (binary_expression
   operator: "_"
-  right: [(symbol) (integer_literal)] @property)
-
-
+  right: [
+    (symbol)
+    (integer_literal)
+  ] @property)
 
 ; Types
 (new_statement
@@ -243,8 +255,10 @@
     operator: "SPACE"
     right: [
       (symbol) @type.parameter
-      (sequence (_) @type.parameter)
-      (parenthesized_expression (_) @type.parameter)
+      (sequence
+        (_) @type.parameter)
+      (parenthesized_expression
+        (_) @type.parameter)
     ]))
 
 ; Infix, prefix, and postfix installations expose their method sign directly.
@@ -318,11 +332,10 @@
 ((symbol) @keyword.directive
   (#match? @keyword.directive "^(Core\\$)?(exit|end|quit|restart)$"))
 
-
-
 ; Interpreter settings
 ((symbol) @variable.builtin
-  (#match? @variable.builtin "^(Core\\$)?(allowableThreads|debugLevel|defaultPrecision|engineDebugLevel|errorDepth|gbTrace|interpreterDepth|lineNumber|loadDepth|maxAllowableThreads|maxExponent|minExponent|numTBBThreads|printingAccuracy|printingLeadLimit|printingPrecision|printingTimeLimit|printingTrailLimit|version|printWidth|recursionLimit)$"))
+  (#match? @variable.builtin
+    "^(Core\\$)?(allowableThreads|debugLevel|defaultPrecision|engineDebugLevel|errorDepth|gbTrace|interpreterDepth|lineNumber|loadDepth|maxAllowableThreads|maxExponent|minExponent|numTBBThreads|printingAccuracy|printingLeadLimit|printingPrecision|printingTimeLimit|printingTrailLimit|version|printWidth|recursionLimit)$"))
 
 ; Special strings
 ((string_literal) @string.special.url
@@ -352,13 +365,22 @@
   operator: "SPACE"
   right: [
     (symbol) @namespace
-    (parenthesized_expression . (symbol) @namespace)
-    (sequence . (symbol) @namespace)
+    (parenthesized_expression
+      .
+      (symbol) @namespace)
+    (sequence
+      .
+      (symbol) @namespace)
     (string_literal) @namespace
-    (parenthesized_expression . (string_literal) @namespace)
-    (sequence . (string_literal) @namespace)
+    (parenthesized_expression
+      .
+      (string_literal) @namespace)
+    (sequence
+      .
+      (string_literal) @namespace)
   ])
-  (#match? @function "^(Core\\$)?(loadPackage|installPackage|uninstallPackage|needsPackage|endPackage|newPackage)$"))
+  (#match? @function
+    "^(Core\\$)?(loadPackage|installPackage|uninstallPackage|needsPackage|endPackage|newPackage)$"))
 
 ((binary_expression
   left_operand: (symbol) @function
@@ -370,10 +392,12 @@
 ((binary_expression
   left_operand: (symbol) @function
   operator: "SPACE"
-  right: [(sequence
-              (string_literal) @namespace)
-          (string_literal) @namespace]
-  ) (#match? @function "^(Core\\$)?load$"))
+  right: [
+    (sequence
+      (string_literal) @namespace)
+    (string_literal) @namespace
+  ])
+  (#match? @function "^(Core\\$)?load$"))
 
 ; Function definitions with a typical value: f = String => x -> x
 [
