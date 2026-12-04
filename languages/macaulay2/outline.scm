@@ -1,41 +1,17 @@
-; Function definitions
-(binary_expression
-  left: (symbol) @name
-  operator: [":=" "="]
-  right: (lambda_expression)) @item
-
-(binary_expression
-  left: (symbol) @name
-  operator: [":=" "="]
-  right: (binary_expression
-    right: (lambda_expression))) @item
-
-; Method installations
-((binary_expression
-  left: (binary_expression
-    left: (symbol) @name
-    operator: "SPACE")
-  operator: [":=" "="]) @item
-  (#match? @name "^[a-z].*"))
-
-((binary_expression
-  left: (binary_expression
-    operator: _ @name)
-  operator: [":=" "="]) @item
-  (#match? @name "\\S"))
-
+; Variable and function definitions: x = 1, f := x -> x^2
 [
-  (binary_expression
-    left: (prefix_expression
-      operator: _ @name)
-    operator: [":=" "="])
-  (binary_expression
-    left: (postfix_expression
-      operator: _ @name)
-    operator: [":=" "="])
+  (assignment
+    left: (symbol) @name)
+  (local_assignment
+    left: (symbol) @name)
 ] @item
 
-; Variable definitions
-(binary_expression
-  left: (symbol) @name
-  operator: [":=" "="]) @item
+; Method installations: f ZZ := ..., ZZ + QQ := ..., - ZZ := ..., ZZ ! := ...
+[
+  (binary_installation
+    left: (_) @name)
+  (prefix_installation
+    left: (_) @name)
+  (postfix_installation
+    left: (_) @name)
+] @item

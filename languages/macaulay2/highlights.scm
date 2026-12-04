@@ -1,3 +1,13 @@
+; Adapted from queries/highlights.scm of tree-sitter-macaulay2 6.4.0
+; (https://github.com/AlexanderGolys/tree-sitter-macaulay2).  Changes for Zed:
+;
+; - Captures renamed to ones Zed themes style: @character.special is
+;   @string.escape, and @module is @namespace.
+; - No (#set! priority ...) directives; Zed ignores them, and among patterns
+;   capturing the same node, the later one wins.
+; - Extra patterns at the end: regex arguments and function
+;   definitions with a typical value.
+
 ; Comments
 [
   (line_comment)
@@ -9,29 +19,30 @@
 
 (float_literal) @number.float
 
-(string_literal) @string
+[
+  (string_literal)
+  (raw_string_literal)
+] @string
 
-(escape_sequence) @character.special
-
-(raw_string_escape) @character.special
+(escape_sequence) @string.escape
 
 (symbol) @variable
 
-; A name quoted after a cobinding keyword reads as a variable, whatever its lexical kind
-(_ symbol: _ @variable)
+; symbol x, local x, global x
+; The quoted name is the expression's sole named child. Avoid its field name here
+; so highlighting remains compatible across the symbol -> token field rename.
+(quote_expression (_) @variable)
 
 ; Operators
-(binary_expression
-  operator: _ @operator)
+; Operator-bearing nodes keep this field across the assignment/structured-
+; binding CST split, so avoid coupling the base capture to every node name.
+; Binary `.` and `#` are punctuation instead, see below; the prefix length
+; `#L` and the tests `.?` and `#?` stay operators.
+((_ operator: _ @operator)
+  (#not-any-of? @operator "." "#"))
 
 (prefix_expression
-  operator: _ @operator)
-
-(postfix_expression
-  operator: _ @operator)
-
-(lambda_expression
-  operator: _ @operator)
+  operator: "#" @operator)
 
 ; Punctuation
 [
@@ -50,29 +61,37 @@
   ";"
 ] @punctuation.delimiter
 
-[
-  "if"
-  "else"
-  "then"
-  "when"
-  "list"
-  "do"
-] @keyword.conditional
+; Member access and indexing: x.name, H#key
+(binary_expression
+  operator: ["." "#"] @punctuation.delimiter)
 
+; Conditionals: if c then a else b
+"if" @keyword.conditional
+
+(if_statement
+  (then_clause "then" @keyword.conditional))
+
+(if_statement
+  (else_clause "else" @keyword.conditional))
+
+; Loops: for i from 1 to n when odd i list i
+;        for x in L do print x
+;        while c do f()
 [
   "for"
   "while"
   "in"
-  "from"
   "to"
+  "when"
+  "list"
 ] @keyword.repeat
 
-[
-  "return"
-  "break"
-  "continue"
-] @keyword.return
+(iteration_range "from" @keyword.repeat)
 
+(loop_body "do" @keyword.repeat)
+
+; Exceptions: try f() then g() else h()
+;             try f() except e do h()
 [
   "try"
   "catch"
@@ -81,6 +100,20 @@
   "except"
   "shield"
 ] @keyword.exception
+
+(try_statement
+  (then_clause "then" @keyword.exception))
+
+(try_statement
+  (else_clause "else" @keyword.exception))
+
+(except_clause "do" @keyword.exception)
+
+[
+  "return"
+  "break"
+  "continue"
+] @keyword.return
 
 [
   "global"
@@ -98,32 +131,31 @@
   "profile"
   "TEST"
   "breakpoint"
+  "finish"
   "step"
 ] @keyword.debug
 
-[
-  "and"
-  "or"
-  "xor"
-  "not"
-] @keyword.operator
+; and, or, xor, not are plain operators, captured by the operator field above.
+"SPACE" @keyword.operator
 
+; new Type of Parent from data
 [
   "new"
   "of"
-
 ] @keyword
 
+(new_statement "from" @keyword)
+
+; 2_QQ, 1.5_RR: a number coerced into a ring reads as one literal.
 ((binary_expression
-  left: [
+  left_operand: [
     (integer_literal)
     (float_literal)
   ]
   operator: "_"
-  right: (symbol)) @number
-  (#set! priority 151))
+  right: (symbol)) @number)
 
-; Function parameters
+; Function parameters: (x, y) -> x + y
 (lambda_expression
   parameters: [
     (symbol) @variable.parameter
@@ -133,170 +165,164 @@
       (symbol) @variable.parameter)
     (list
       (symbol) @variable.parameter)
+    (array
+      (symbol) @variable.parameter)
+    (angle_bar_list
+      (symbol) @variable.parameter)
   ])
 
-; Function definitions
-(binary_expression
-  left: (symbol) @function
-  operator: [":=" "="]
-  right: (lambda_expression))
+; Function definitions: f = x -> x^2
+[
+  (assignment
+    left: (symbol) @function
+    right: (lambda_expression))
+  (local_assignment
+    left: (symbol) @function
+    right: (lambda_expression))
+]
 
-(binary_expression
-  left: (symbol) @function
-  operator: [":=" "="]
-  right: (binary_expression
-    right: (lambda_expression)))
 
-; Members, options, and properties
+; Subscripts: R_0, x_i
 (binary_expression
-  operator: ["." ".?" "#" "#?" "_"]
+  operator: "_"
   right: [(symbol) (integer_literal)] @property)
 
-(binary_expression
-  operator: "_" @property
-  right: (integer_literal) @property)
+
 
 ; Types
 (new_statement
-  type: (_) @type
-  (of_clause
-    (_) @type))
+  class: (_) @type
+  parent: (_) @type)
+
+; Application by adjacency: f x
+(binary_expression
+  left_operand: (symbol) @function.call
+  operator: "SPACE")
 
 (new_statement
-  (from_clause
-    "from" @keyword))
-             (binary_expression
-               left: (symbol) @function.call
-               operator: "SPACE")
+  class: _ @type)
 
 ; Method installations
-((binary_expression
-  left: (binary_expression
-    left: (symbol) @type
-    operator: _ @function
-    right: (symbol) @type)
-  operator: [
-    "="
-    ":="
-  ] @keyword.operator)
-  (#not-any-of? @function "." ".?" "#" "_"))
+;
+;   f ZZ := x -> ...               installs method f        on domain ZZ
+;   f(ZZ, QQ) := (a, b) -> ...     installs method f        on (ZZ, QQ)
+;   Matrix Vector := (M, v) -> ... installs adjacency       on (Matrix, Vector)
+;   ZZ + QQ := (a, b) -> ...       installs method +        on (ZZ, QQ)
+;   - ZZ := x -> ...               installs prefix method - on ZZ
+;   not ZZ := x -> ...             installs on ZZ; not stays an operator
+;   ZZ ! := x -> ...               installs postfix method ! on ZZ
+;   f ZZ := String => x -> ...     declares String as the typical value
+;
+; The installed method is @function.method, every domain type is @type.parameter.
+[
+  (binary_installation
+    operator: _ @keyword.operator)
+  (prefix_installation
+    operator: _ @keyword.operator)
+  (postfix_installation
+    operator: _ @keyword.operator)
+]
 
-((binary_expression
+; A lowercase left operand names an adjacency method.
+((binary_installation
   left: (binary_expression
-    left: (symbol) @function
-    operator: "SPACE"
-    right: (symbol) @type)
-  operator: [
-    "="
-    ":="
-  ] @keyword.operator)
-  (#match? @function "[a-z].*"))
+    left_operand: (symbol) @function.method
+    operator: "SPACE"))
+  (#match? @function.method "^(Core\\$)?[a-z][^$]*$"))
 
-; A _ B := (x, y) -> x*y
-(binary_expression
+; Otherwise the left operand, and every adjacency operand on the right, is a
+; domain type.
+((binary_installation
   left: (binary_expression
-    left: (_) @type
-    operator: "_" @function
-    right: (_) @type)
-  operator: ["=" ":="] @keyword.operator
-  right: (lambda_expression))
+    left_operand: (symbol) @type.parameter
+    operator: "SPACE"))
+  (#not-match? @type.parameter "^(Core\\$)?[a-z][^$]*$"))
 
-; f ZZ := g
-(binary_expression
+(binary_installation
   left: (binary_expression
-    left: (symbol) @function
     operator: "SPACE"
     right: [
-      (sequence
-        "(" @type
-        [
-          (symbol) @type
-          "," @type
-        ]*
-        ")" @type)
-      (parenthesized_expression
-        "(" @type
-        (symbol) @type
-        ")" @type)])
-  operator: [
-    "="
-    ":="
-  ] @keyword.operator)
+      (symbol) @type.parameter
+      (sequence (_) @type.parameter)
+      (parenthesized_expression (_) @type.parameter)
+    ]))
 
-; - ZZ := x -> -x
-(binary_expression
+; Infix, prefix, and postfix installations expose their method sign directly.
+; Adjacency (implicit or spelled SPACE) and member access are not method signs:
+; the implicit adjacency operator is empty, the rest are excluded by text.
+((binary_installation
+  left: (binary_expression
+    left_operand: (_) @type.parameter
+    operator: _ @function.method
+    right: (_) @type.parameter))
+  (#not-match? @function.method "^((Core\\$)?SPACE|[.#][?]?)?$"))
+
+(prefix_installation
   left: (prefix_expression
-    operator: _ @constructor
-    operand: (symbol) @type)
-  operator: [
-    "="
-    ":="
-  ] @keyword.operator)
+    operand: (_) @type.parameter))
 
-; ZZ ! := n -> if n > 0 then n*(n-1)! else 1
-(binary_expression
+; `not` stays an operator even where it is installed.
+((prefix_installation
+  left: (prefix_expression
+    operator: _ @function.method))
+  (#not-match? @function.method "^(Core\\$)?not$"))
+
+(postfix_installation
   left: (postfix_expression
-    operand: (symbol) @type
-    operator: _ @constructor)
-  operator: [
-    "="
-    ":="
-  ] @keyword.operator)
+    operand: (_) @type.parameter
+    operator: _ @function.method))
 
+; A typical value belongs to the installed signature.
+[
+  (binary_installation
+    right: (option
+      left: (_) @type.parameter
+      operator: _ @keyword.operator))
+  (prefix_installation
+    right: (option
+      left: (_) @type.parameter
+      operator: _ @keyword.operator))
+  (postfix_installation
+    right: (option
+      left: (_) @type.parameter
+      operator: _ @keyword.operator))
+]
+
+; installAssignmentMethod(symbol _, Type, ZZ, f)
 ((binary_expression
-  left: (symbol) @function.builtin
+  left_operand: (symbol) @function.builtin
   operator: "SPACE"
   right: (sequence
-    [
-      (cobinding)
-      (local_cobinding)
-      (global_cobinding)
-      (thread_cobinding)
-    ]
+    (quote_expression
+      (_) @function.method)
     .
-    (_) @type
+    (_) @type.parameter
     .
-    (_) @type))
-  (#eq? @function.builtin "installAssignmentMethod"))
-
-(binary_expression
-  left: (new_statement
-    "new" @keyword
-    (of_clause
-      "of"? @keyword)?
-    (from_clause
-      "from" @keyword
-      [
-        (symbol) @type
-        (parenthesized_expression
-          (symbol) @type)
-        (sequence
-          (symbol) @type)
-      ])?)
-  operator: ":=" @keyword.operator)
-
-(new_statement
-  type: _ @type)
+    (_) @type.parameter))
+  (#match? @function.builtin "^(Core\\$)?installAssignmentMethod$"))
 
 ; Builtins
+; Output history: o1, oo, ooo, oooo
 ((symbol) @variable.builtin
-  (#match? @variable.builtin "^((o[1-9][0-9]*)|oo|ooo|oooo)$"))
+  (#match? @variable.builtin "^(Core\\$)?((o[1-9][0-9]*)|oo|ooo|oooo)$"))
 
 ((symbol) @constant.builtin
-  (#any-of? @constant.builtin "CatalanConstant" "EulerConstant" "ii" "pi" "null" "infinity"))
+  (#match? @constant.builtin "^(Core\\$)?(CatalanConstant|EulerConstant|ii|pi|null|infinity)$"))
 
 ((symbol) @boolean
-  (#any-of? @boolean "true" "false"))
+  (#match? @boolean "^(Core\\$)?(true|false)$"))
 
 ((symbol) @error
-  (#any-of? @error "error" "stderr"))
+  (#match? @error "^(Core\\$)?(error|stderr|Error)$"))
 
+((symbol) @keyword.directive
+  (#match? @keyword.directive "^(Core\\$)?(exit|end|quit|restart)$"))
+
+
+
+; Interpreter settings
 ((symbol) @variable.builtin
-  (#any-of? @variable.builtin
-    "allowableThreads" "debugLevel" "defaultPrecision" "engineDebugLevel" "errorDepth" "gbTrace"
-    "interpreterDepth" "lineNumber" "loadDepth" "maxAllowableThreads" "maxExponent" "minExponent"
-    "numTBBThreads" "printingAccuracy" "printingLeadLimit" "printingPrecision" "printingTimeLimit"
-    "printingTrailLimit" "version" "printWidth" "recursionLimit"))
+  (#match? @variable.builtin "^(Core\\$)?(allowableThreads|debugLevel|defaultPrecision|engineDebugLevel|errorDepth|gbTrace|interpreterDepth|lineNumber|loadDepth|maxAllowableThreads|maxExponent|minExponent|numTBBThreads|printingAccuracy|printingLeadLimit|printingPrecision|printingTimeLimit|printingTrailLimit|version|printWidth|recursionLimit)$"))
 
 ; Special strings
 ((string_literal) @string.special.url
@@ -305,8 +331,9 @@
 ((string_literal) @string.special.url
   (#match? @string.special.url "^www\\..*"))
 
+; getWWW "https://macaulay2.com"
 ((binary_expression
-  left: (symbol) @function.builtin
+  left_operand: (symbol) @function.builtin
   operator: "SPACE"
   right: [
     (string_literal) @string.special.url
@@ -317,73 +344,72 @@
       .
       (string_literal) @string.special.url)
   ])
-  (#any-of? @function.builtin "splitWWW" "getWWW" "urlEncode"))
+  (#match? @function.builtin "^(Core\\$)?(splitWWW|getWWW|urlEncode)$"))
 
+; Packages: needsPackage "Graphs", importFrom_Core {...}
 ((binary_expression
-  left: (symbol) @function.builtin
-  operator: "SPACE"
-  right: [
-    (string_literal) @string.regexp
-    (parenthesized_expression
-      .
-      (string_literal) @string.regexp)
-    (sequence
-      .
-      (string_literal) @string.regexp)
-  ])
-  (#any-of? @function.builtin "match" "regex" "select"))
-
-((binary_expression
-  left: (symbol) @function.builtin
-  operator: "SPACE"
-  right: (sequence
-    (string_literal) @string.regexp
-    (string_literal) @string.regexp
-    (_)))
-  (#eq? @function.builtin "replace"))
-
-((binary_expression
-  left: (symbol) @function.builtin
-  operator: "SPACE"
-  right: (sequence
-    (string_literal) @string.regexp
-    (_)+))
-  (#eq? @function.builtin "separate"))
-
-; Packages
-((binary_expression
-  left: (symbol) @function.builtin
+  left_operand: (symbol) @function
   operator: "SPACE"
   right: [
     (symbol) @namespace
-    (parenthesized_expression
-      .
-      (symbol) @namespace)
-    (sequence
-      .
-      (symbol) @namespace)
-    (string_literal) @string.special
-    (parenthesized_expression
-      .
-      (string_literal) @string.special)
-    (sequence
-      .
-      (string_literal) @string.special)
+    (parenthesized_expression . (symbol) @namespace)
+    (sequence . (symbol) @namespace)
+    (string_literal) @namespace
+    (parenthesized_expression . (string_literal) @namespace)
+    (sequence . (string_literal) @namespace)
   ])
-  (#any-of? @function.builtin
-    "loadPackage" "installPackage" "uninstallPackage" "needsPackage" "endPackage"
-    "newPackage" ))
+  (#match? @function "^(Core\\$)?(loadPackage|installPackage|uninstallPackage|needsPackage|endPackage|newPackage)$"))
 
 ((binary_expression
-  left: (symbol) @function.builtin
+  left_operand: (symbol) @function
   operator: "_"
   right: (symbol) @namespace)
-  (#any-of? @function.builtin "importFrom" "exportFrom"))
+  (#match? @function "^(Core\\$)?(importFrom|exportFrom)$"))
 
+; load "file.m2"
 ((binary_expression
-  left: (symbol) @function.builtin
+  left_operand: (symbol) @function
   operator: "SPACE"
   right: [(sequence
-              (string_literal) @string.special.path)
-          (string_literal) @string.special.path]
-  ) (#eq? @function.builtin "load"))
+              (string_literal) @namespace)
+          (string_literal) @namespace]
+  ) (#match? @function "^(Core\\$)?load$"))
+
+; Function definitions with a typical value: f = String => x -> x
+[
+  (assignment
+    left: (symbol) @function
+    right: (option
+      right: (lambda_expression)))
+  (local_assignment
+    left: (symbol) @function
+    right: (option
+      right: (lambda_expression)))
+]
+
+; Regular expressions: match("^a+", s), replace("a", "b", s)
+((binary_expression
+  left_operand: (symbol) @function.builtin
+  operator: "SPACE"
+  right: [
+    (string_literal) @string.regex
+    (parenthesized_expression
+      .
+      (string_literal) @string.regex)
+    (sequence
+      .
+      (string_literal) @string.regex)
+  ])
+  (#match? @function.builtin "^(Core\\$)?(match|regex|select|separate)$"))
+
+((binary_expression
+  left_operand: (symbol) @function.builtin
+  operator: "SPACE"
+  right: (sequence
+    .
+    (string_literal) @string.regex
+    .
+    (string_literal) @string.regex
+    .
+    (_)))
+  (#match? @function.builtin "^(Core\\$)?replace$"))

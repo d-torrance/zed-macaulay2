@@ -6,8 +6,8 @@
   (angle_bar_list)
   (lambda_expression)
   (if_statement)
-  (for_statement)
-  (while_statement)
+  (for_loop)
+  (while_loop)
   (try_statement)
   (new_statement)
 ] @indent
