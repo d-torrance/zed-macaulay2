@@ -17,6 +17,22 @@
 Install [Macaulay2](https://macaulay2.com/). The `M2-language-server` script is distributed
 alongside the `M2` executable and will be picked up automatically when it is on your `PATH`.
 
+The extension also supports [m2-ls](https://github.com/AlexanderGolys/m2-ls), an alternative
+language server. Install it with `cargo install m2-ls` and enable it in your Zed settings,
+either instead of `M2-language-server`:
+
+```json
+{
+  "languages": {
+    "Macaulay2": {
+      "language_servers": ["m2-ls", "!m2-language-server"]
+    }
+  }
+}
+```
+
+or alongside it, with `"language_servers": ["m2-ls", "..."]`.
+
 
 ### Interactive REPL
 
