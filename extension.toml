@@ -13,3 +13,8 @@ rev = "6ac34b98ea633581838bcd667352278c2863020a"
 [language_servers.m2-language-server]
 name = "Macaulay2 Language Server"
 languages = ["Macaulay2"]
+
+[language_servers.m2-ls]
+name = "m2-ls"
+languages = ["Macaulay2"]
+opt_in_languages = ["Macaulay2"]
